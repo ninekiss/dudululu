@@ -1,14 +1,22 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
+# 环境变量与密钥（每个子目录都拦截）
+**/.env
+**/.env.*
+!**/.env.example
 
-# Virtual environments
-.venv
+# Python / uv 虚拟环境与缓存
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+
+# 本地运行时状态与工作区
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/state.db
+**/dsh-workspace/
+
+# 系统/编辑器杂项
+.DS_Store
+Thumbs.db
 .tmp
-state.db
-.env
-
