@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Discord Team MCP 监控调试台</title>
+    <style>
+      :root {
+        --bg: #0f1117;
+        --panel: #171a23;
+        --panel2: #1e2230;
+        --border: #2a3042;
+        --text: #e6e9f2;
+        --muted: #939bb4;
+        --accent: #5865f2;
+        --green: #2dc770;
+        --yellow: #f0b232;
+        --red: #f23f43;
+        --muse: #a78bfa;
+        --codex: #38bdf8;
+        --dsh: #34d399;
+        --human: #fbbf24;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: var(--text);
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 7px 10px;
+      }
+      button {
+        cursor: pointer;
+        transition:
+          opacity 0.15s,
+          border-color 0.15s;
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+      button.danger {
+        border-color: #7f2a2d;
+        color: #ff8e91;
+      }
+      button.small {
+        padding: 3px 8px;
+        font-size: 12px;
+        border-radius: 6px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(23, 26, 35, 0.95);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--green);
+        display: inline-block;
+      }
+      .dot.off {
+        background: var(--red);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      main {
+        max-width: 1380px;
+        margin: 0 auto;
+        padding: 16px;
+        display: grid;
+        gap: 14px;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      .panel h2 {
+        margin: 0 0 10px;
+        font-size: 14px;
+        color: var(--muted);
+        font-weight: 600;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 12px;
+      }
+      .card {
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        display: grid;
+        gap: 7px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid transparent;
+        font-family: var(--mono);
+      }
+      .b-ok {
+        background: rgba(45, 199, 112, 0.14);
+        color: var(--green);
+        border-color: rgba(45, 199, 112, 0.35);
+      }
+      .b-warn {
+        background: rgba(240, 178, 50, 0.14);
+        color: var(--yellow);
+        border-color: rgba(240, 178, 50, 0.35);
+      }
+      .b-err {
+        background: rgba(242, 63, 67, 0.14);
+        color: #ff7a7d;
+        border-color: rgba(242, 63, 67, 0.35);
+      }
+      .b-info {
+        background: rgba(88, 101, 242, 0.16);
+        color: #9ea7ff;
+        border-color: rgba(88, 101, 242, 0.35);
+      }
+      .b-muse {
+        color: var(--muse);
+        background: rgba(167, 139, 250, 0.14);
+      }
+      .b-codex {
+        color: var(--codex);
+        background: rgba(56, 189, 248, 0.14);
+      }
+      .b-dsh {
+        color: var(--dsh);
+        background: rgba(52, 211, 153, 0.14);
+      }
+      .b-human {
+        color: var(--human);
+        background: rgba(251, 191, 36, 0.14);
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1.55fr 1fr;
+        gap: 14px;
+        align-items: start;
+      }
+      @media (max-width: 980px) {
+        .grid2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .progress {
+        height: 8px;
+        background: #10131c;
+        border-radius: 99px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+      }
+      .progress > div {
+        height: 100%;
+        background: var(--green);
+        transition: width 0.2s;
+      }
+      .progress.warn > div {
+        background: var(--yellow);
+      }
+      .progress.full > div {
+        background: var(--red);
+      }
+      .msgs {
+        display: grid;
+        gap: 8px;
+        max-height: 620px;
+        overflow-y: auto;
+        padding-right: 4px;
+      }
+      .msg {
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: grid;
+        gap: 6px;
+      }
+      .msg.empty-content {
+        border-color: rgba(240, 178, 50, 0.6);
+      }
+      .msg-body {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 13.5px;
+      }
+      .msg-imgs img {
+        max-width: 220px;
+        max-height: 160px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        margin-top: 4px;
+        display: block;
+      }
+      pre.raw {
+        margin: 4px 0 0;
+        padding: 8px;
+        background: #0c0e14;
+        border-radius: 6px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        overflow-x: auto;
+        color: #c7d0e6;
+        border: 1px solid var(--border);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        position: sticky;
+        top: 0;
+        background: var(--panel);
+      }
+      .scroll-table {
+        max-height: 360px;
+        overflow-y: auto;
+      }
+      textarea {
+        width: 100%;
+        min-height: 82px;
+        resize: vertical;
+      }
+      #login {
+        max-width: 420px;
+        margin: 12vh auto;
+        padding: 24px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      #toast {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        max-width: 380px;
+        background: var(--panel2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 14px;
+        display: none;
+        z-index: 99;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      }
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="login">
+      <h2 style="margin: 0; color: var(--text)">Discord Team MCP 监控台</h2>
+      <div class="muted">
+        请输入 <code>.env</code> 中的
+        <code>ADMIN_UI_KEY</code> 登录（仅保存在当前浏览器本地）。
+      </div>
+      <input
+        id="keyInput"
+        type="password"
+        placeholder="ADMIN_UI_KEY"
+        autocomplete="current-password"
+      />
+      <button class="primary" id="loginBtn">登录控制台</button>
+      <div id="loginErr" class="muted" style="color: #ff7a7d"></div>
+    </div>
+
+    <div id="app" class="hidden">
+      <header>
+        <h1>
+          <span class="dot" id="liveDot"></span> Discord Team MCP 监控调试台
+        </h1>
+        <div class="row">
+          <input
+            id="channelInput"
+            class="mono"
+            style="width: 210px"
+            placeholder="频道 ID（留空用默认）"
+          />
+          <label
+            class="muted"
+            style="display: flex; align-items: center; gap: 5px"
+          >
+            <input type="checkbox" id="autoRefresh" checked /> 自动刷新(5s)
+          </label>
+          <button id="refreshBtn">立即刷新</button>
+          <button id="checkBotsBtn">检测 Bot 连通性</button>
+          <button id="logoutBtn" class="small">退出</button>
+        </div>
+      </header>
+
+      <main>
+        <!-- 概览 -->
+        <section class="panel">
+          <h2>
+            <span>通道概览 & 防死循环计数器</span>
+            <span class="mono muted" id="overviewMeta">-</span>
+          </h2>
+          <div
+            class="row"
+            style="justify-content: space-between; margin-bottom: 6px"
+          >
+            <div>
+              连续 Bot 发言数：<strong class="mono" id="turnsText"
+                >- / -</strong
+              >
+            </div>
+            <div class="muted" id="turnsHint">
+              人类发任意一条消息即可重置计数
+            </div>
+          </div>
+          <div class="progress" id="turnsBar">
+            <div style="width: 0%"></div>
+          </div>
+          <div class="cards" id="agentCards" style="margin-top: 12px"></div>
+        </section>
+
+        <div class="grid2">
+          <!-- 消息流 -->
+          <section class="panel">
+            <h2>
+              <span>Discord 消息流（调试视角）</span>
+              <span class="row">
+                <span class="muted">查看视角：</span>
+                <select id="viewAs">
+                  <option value="muse">muse</option>
+                  <option value="codex">codex</option>
+                  <option value="dsh">dsh</option>
+                </select>
+                <select id="msgLimit">
+                  <option value="15">15条</option>
+                  <option value="30" selected>30条</option>
+                  <option value="50">50条</option>
+                </select>
+              </span>
+            </h2>
+            <div class="msgs" id="msgList"></div>
+          </section>
+
+          <!-- 右侧：测试发送 + Mention 预览 -->
+          <div style="display: grid; gap: 14px">
+            <section class="panel">
+              <h2><span>调试发送 / Mention 预览</span></h2>
+              <div style="display: grid; gap: 8px">
+                <div class="row">
+                  <label class="muted">以谁的身份：</label>
+                  <select id="sendAs">
+                    <option value="muse">muse</option>
+                    <option value="codex">codex</option>
+                    <option value="dsh">dsh</option>
+                  </select>
+                  <input
+                    id="replyTo"
+                    class="mono"
+                    style="flex: 1; min-width: 140px"
+                    placeholder="reply_to 消息ID（可选）"
+                  />
+                </div>
+                <textarea
+                  id="sendText"
+                  placeholder="支持 @muse / @muse哥哥 / @codex / @dsh / @human / <@ID>"
+                ></textarea>
+                <div class="row">
+                  <input
+                    type="file"
+                    id="sendFile"
+                    accept="image/*,*/*"
+                    style="flex: 1; font-size: 12px"
+                  />
+                </div>
+                <div class="row">
+                  <button id="previewBtn">预览 Mention 解析</button>
+                  <button id="sendBtn" class="primary">发送到 Discord</button>
+                  <button id="clearFileBtn" class="small">清附件</button>
+                </div>
+                <pre class="raw hidden" id="previewBox"></pre>
+              </div>
+            </section>
+
+            <section class="panel">
+              <h2>
+                <span>最近请求流水（内存 200 条）</span>
+                <span class="row">
+                  <select id="logFilter">
+                    <option value="">全部 Agent</option>
+                    <option value="muse">muse</option>
+                    <option value="codex">codex</option>
+                    <option value="dsh">dsh</option>
+                    <option value="admin">admin</option>
+                  </select>
+                  <button class="small" id="clearLogsBtn">清空</button>
+                </span>
+              </h2>
+              <div class="scroll-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>Agent</th>
+                      <th>操作</th>
+                      <th>结果</th>
+                      <th>耗时</th>
+                    </tr>
+                  </thead>
+                  <tbody id="logBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div id="toast"></div>
+
+    <script>
+      (() => {
+        const STORE_KEY = "discord_mcp_admin_key";
+        let adminKey = localStorage.getItem(STORE_KEY) || "";
+        let streamCtrl = null;
+        let reconnectTimer = null;
+        let botChecks = {};
+        let lastOverview = null;
+
+        // 增量 DOM 缓存（避免 innerHTML="" 整块闪烁/收起 raw JSON/重载图片）
+        const agentCardEls = new Map();
+        const msgEls = new Map();
+        const logSeqs = new Set();
+
+        const $ = (id) => document.getElementById(id);
+
+        function esc(v) {
+          return String(v ?? "").replace(
+            /[&<>"']/g,
+            (c) =>
+              ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;",
+              })[c],
+          );
+        }
+
+        function toast(msg, isErr = false) {
+          const el = $("toast");
+          el.textContent = msg;
+          el.style.borderColor = isErr ? "var(--red)" : "var(--green)";
+          el.style.display = "block";
+          clearTimeout(el._t);
+          el._t = setTimeout(() => {
+            el.style.display = "none";
+          }, 3200);
+        }
+
+        function setLiveStatus(ok, text = "") {
+          $("liveDot").classList.toggle("off", !ok);
+          $("liveDot").title = text || (ok ? "SSE 实时连接中" : "已断开");
+        }
+
+        async function api(path, opts = {}) {
+          const headers = new Headers(opts.headers || {});
+          headers.set("Authorization", "Bearer " + adminKey);
+          const resp = await fetch(path, { ...opts, headers });
+          let data = {};
+          try {
+            data = await resp.json();
+          } catch {}
+          if (!resp.ok) {
+            if (resp.status === 401 || resp.status === 403) {
+              stopStream();
+              showLogin(data.error || `鉴权失败 (${resp.status})`);
+            }
+            throw new Error(data.error || data.reason || `HTTP ${resp.status}`);
+          }
+          return data;
+        }
+
+        function curChannel() {
+          return $("channelInput").value.trim();
+        }
+
+        function badgeClass(name) {
+          if (name === "muse") return "b-muse";
+          if (name === "codex") return "b-codex";
+          if (name === "dsh") return "b-dsh";
+          if (name === "human") return "b-human";
+          return "b-info";
+        }
+
+        function showLogin(errMsg = "") {
+          stopStream();
+          $("app").classList.add("hidden");
+          $("login").classList.remove("hidden");
+          $("loginErr").textContent = errMsg;
+        }
+
+        function resetMessageView() {
+          msgEls.clear();
+          $("msgList").innerHTML = "";
+        }
+
+        function showApp() {
+          $("login").classList.add("hidden");
+          $("app").classList.remove("hidden");
+          if ($("autoRefresh").checked) connectStream();
+          else refreshOnce();
+        }
+
+        // ---------- 增量渲染 Overview ----------
+        function renderOverview(d) {
+          lastOverview = d;
+          $("overviewMeta").textContent =
+            `频道 ${d.channel_id} · 上限 ${d.max_bot_turns} · 更新于 ${new Date().toLocaleTimeString()}`;
+
+          const ratio = Math.min(
+            100,
+            (d.consecutive_bot_turns / Math.max(1, d.max_bot_turns)) * 100,
+          );
+          $("turnsText").textContent =
+            `${d.consecutive_bot_turns} / ${d.max_bot_turns}`;
+          const bar = $("turnsBar");
+          bar.className =
+            "progress" + (ratio >= 100 ? " full" : ratio >= 70 ? " warn" : "");
+          bar.firstElementChild.style.width = ratio + "%";
+          $("turnsHint").textContent =
+            d.consecutive_bot_turns >= d.max_bot_turns
+              ? "已触发防死循环拦截，请在 Discord 以人类身份发一条消息重置"
+              : "人类发任意一条消息即可重置计数";
+
+          const box = $("agentCards");
+          for (const a of d.agents) {
+            let entry = agentCardEls.get(a.name);
+            if (!entry) {
+              const card = document.createElement("div");
+              card.className = "card";
+              card.innerHTML = `
+          <div class="row" style="justify-content:space-between;">
+            <span class="badge ${badgeClass(a.name)}" style="font-size:13px;">${esc(a.name)}</span>
+            <span data-k="chk"></span>
+          </div>
+          <div class="muted mono" data-k="uid"></div>
+          <div class="muted mono" data-k="cur"></div>
+          <div class="row" data-k="badges"></div>
+          <div class="row" style="margin-top:2px;">
+            <button class="small" data-act="latest">游标对齐最新</button>
+            <button class="small danger" data-act="reset">清空游标</button>
+          </div>
+        `;
+              card
+                .querySelector('[data-act="latest"]')
+                .addEventListener("click", () =>
+                  updateCursor(a.name, "latest"),
+                );
+              card
+                .querySelector('[data-act="reset"]')
+                .addEventListener("click", () => {
+                  if (confirm(`确定清空 ${a.name} 的游标吗？`))
+                    updateCursor(a.name, "reset");
+                });
+              box.appendChild(card);
+              entry = {
+                card,
+                chk: card.querySelector('[data-k="chk"]'),
+                uid: card.querySelector('[data-k="uid"]'),
+                cur: card.querySelector('[data-k="cur"]'),
+                badges: card.querySelector('[data-k="badges"]'),
+                sig: "",
+              };
+              agentCardEls.set(a.name, entry);
+            }
+
+            const chk = botChecks[a.name];
+            const nextSig = JSON.stringify([a, chk || null]);
+            if (entry.sig === nextSig) continue;
+            entry.sig = nextSig;
+
+            entry.chk.innerHTML = !chk
+              ? `<span class="badge b-info">未检测</span>`
+              : chk.ok
+                ? `<span class="badge b-ok">${esc(chk.username)} · ${chk.latency_ms}ms</span>`
+                : `<span class="badge b-err">异常 ${esc(chk.status || "")}</span>`;
+            entry.uid.textContent = `UID: ${a.discord_user_id}`;
+            entry.cur.textContent = `游标: ${a.cursor || "(未初始化)"}`;
+
+            const warns = [];
+            if (a.error)
+              warns.push(`<span class="badge b-err">${esc(a.error)}</span>`);
+            if (chk && !chk.id_match)
+              warns.push(`<span class="badge b-err">ID 不匹配!</span>`);
+            if (chk && chk.suspected_no_intent)
+              warns.push(
+                `<span class="badge b-warn">疑似未开 Message Content Intent</span>`,
+              );
+            entry.badges.innerHTML = `
+        <span class="badge ${a.has_unread ? "b-warn" : "b-ok"}">未读 ${a.unread_count}</span>
+        ${a.mentioned ? `<span class="badge b-err">@了你</span>` : ""}
+        ${warns.join(" ")}
+      `;
+          }
+        }
+
+        async function updateCursor(agent, action, lastId = "") {
+          try {
+            const body = lastId
+              ? { agent, channel_id: curChannel(), last_id: lastId }
+              : { agent, channel_id: curChannel(), action };
+            await api("/api/cursor", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            toast(`${agent} 游标已更新`);
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }
+
+        // ---------- 增量渲染 Messages（保留展开状态、图片和选中文本） ----------
+        function buildMsgMetaHtml(m) {
+          const noText =
+            !m.content && (!m.attachments || !m.attachments.length);
+          const mentionBadges = Object.entries(m.mentioned_map || {})
+            .filter(([, hit]) => hit)
+            .map(
+              ([k]) =>
+                `<span class="badge ${badgeClass(k)}">✓@${esc(k)}</span>`,
+            )
+            .join(" ");
+          const rawMentionsEmpty =
+            (m.content || "").includes("<@") &&
+            (!m.mentions || !m.mentions.length);
+          return `
+      <div class="row">
+        <span class="badge ${badgeClass(m.sender)}">${esc(m.sender)}</span>
+        <span class="mono muted">${esc(m.id)}</span>
+        ${mentionBadges}
+        ${noText ? `<span class="badge b-warn">空内容(查 Intent!)</span>` : ""}
+        ${rawMentionsEmpty ? `<span class="badge b-warn">mentions=[]</span>` : ""}
+      </div>
+      <span class="muted mono">${esc((m.timestamp || "").replace("T", " ").slice(0, 19))}</span>
+    `;
+        }
+
+        function buildMsgImgsHtml(m) {
+          return (m.attachments || [])
+            .filter(
+              (a) => typeof a.url === "string" && a.url.startsWith("https://"),
+            )
+            .map((a) => {
+              const isImg =
+                /\.(png|jpe?g|gif|webp)(\?|$)/i.test(a.url) ||
+                /\.(png|jpe?g|gif|webp)$/i.test(a.filename || "");
+              return isImg
+                ? `<a href="${esc(a.url)}" target="_blank" rel="noreferrer"><img src="${esc(a.url)}" alt="${esc(a.filename || "image")}" /></a>`
+                : `<a class="mono" href="${esc(a.url)}" target="_blank" rel="noreferrer">📎 ${esc(a.filename || "file")}</a>`;
+            })
+            .join("");
+        }
+
+        function renderMessages(d) {
+          const list = $("msgList");
+          const asAgent = d.as_agent || $("viewAs").value;
+          const incomingIds = new Set(d.messages.map((m) => m.id));
+
+          // 清理已超出 limit 的最旧节点
+          for (const [id, entry] of msgEls) {
+            if (!incomingIds.has(id)) {
+              entry.el.remove();
+              msgEls.delete(id);
+            }
+          }
+
+          if (!d.messages.length) {
+            if (!list.querySelector("[data-empty]")) {
+              list.innerHTML = `<div class="muted" data-empty="1">暂无消息</div>`;
+            }
+            return;
+          }
+          const emptyEl = list.querySelector("[data-empty]");
+          if (emptyEl) emptyEl.remove();
+
+          for (const m of d.messages) {
+            const noText =
+              !m.content && (!m.attachments || !m.attachments.length);
+            const imgSig = JSON.stringify(m.attachments || []);
+            const sig = JSON.stringify([
+              m.content,
+              m.mentioned_map,
+              m.mentions,
+              imgSig,
+              asAgent,
+            ]);
+            let entry = msgEls.get(m.id);
+
+            if (!entry) {
+              const el = document.createElement("div");
+              el.className = "msg" + (noText ? " empty-content" : "");
+              el.dataset.id = m.id;
+              el.innerHTML = `
+          <div class="row" style="justify-content:space-between;" data-k="head"></div>
+          <div class="msg-body" data-k="body"></div>
+          <div class="msg-imgs" data-k="imgs"></div>
+          <div class="row">
+            <button class="small" data-reply="1">引用回复</button>
+            <button class="small" data-cursor="1"></button>
+            <button class="small" data-raw="1">原始 JSON</button>
+          </div>
+          <pre class="raw hidden" data-k="raw"></pre>
+        `;
+              el.querySelector("[data-reply]").addEventListener("click", () => {
+                $("replyTo").value = m.id;
+                toast(`已填入 reply_to: ${m.id}`);
+              });
+              el.querySelector("[data-cursor]").addEventListener(
+                "click",
+                () => {
+                  updateCursor($("viewAs").value, "set", m.id);
+                },
+              );
+              el.querySelector("[data-raw]").addEventListener("click", () => {
+                el.querySelector('[data-k="raw"]').classList.toggle("hidden");
+              });
+
+              // 按 BigInt Snowflake ID 降序精确插入，不打乱已有节点
+              const newId = BigInt(m.id);
+              let inserted = false;
+              for (const child of list.children) {
+                if (child.dataset.id && BigInt(child.dataset.id) < newId) {
+                  list.insertBefore(el, child);
+                  inserted = true;
+                  break;
+                }
+              }
+              if (!inserted) list.appendChild(el);
+
+              entry = {
+                el,
+                head: el.querySelector('[data-k="head"]'),
+                body: el.querySelector('[data-k="body"]'),
+                imgs: el.querySelector('[data-k="imgs"]'),
+                cursorBtn: el.querySelector("[data-cursor]"),
+                raw: el.querySelector('[data-k="raw"]'),
+                imgSig: "",
+                sig: "",
+              };
+              msgEls.set(m.id, entry);
+            }
+
+            if (entry.sig === sig) continue;
+            entry.sig = sig;
+            entry.el.className = "msg" + (noText ? " empty-content" : "");
+            entry.head.innerHTML = buildMsgMetaHtml(m);
+            entry.body.textContent = m.content || "(无文字)";
+            entry.cursorBtn.textContent = `设 ${asAgent} 游标到此条`;
+            // 只有附件列表变化时才重写 img 标签，避免图片闪动重载
+            if (entry.imgSig !== imgSig) {
+              entry.imgSig = imgSig;
+              const html = buildMsgImgsHtml(m);
+              entry.imgs.innerHTML = html;
+              entry.imgs.classList.toggle("hidden", !html);
+            }
+            entry.raw.textContent = JSON.stringify(m.raw, null, 2);
+          }
+        }
+
+        // ---------- 增量渲染事件日志 ----------
+        function makeLogRow(e) {
+          const tr = document.createElement("tr");
+          tr.dataset.seq = String(e.seq ?? "");
+          const cls = e.ok ? "b-ok" : "b-err";
+          tr.innerHTML = `
+      <td class="mono muted">${esc(e.time)}</td>
+      <td><span class="badge ${badgeClass(e.agent)}">${esc(e.agent)}</span></td>
+      <td class="mono">${esc(e.action)}</td>
+      <td><span class="badge ${cls}">${e.ok ? "OK" : "ERR"}</span> <span class="muted">${esc(e.summary)}</span></td>
+      <td class="mono muted">${e.ms != null ? e.ms + "ms" : "-"}</td>
+    `;
+          return tr;
+        }
+
+        function resetLogs(events) {
+          const body = $("logBody");
+          logSeqs.clear();
+          body.innerHTML = "";
+          for (const e of events) {
+            if (e.seq != null) logSeqs.add(e.seq);
+            body.appendChild(makeLogRow(e));
+          }
+        }
+
+        function appendLogs(events) {
+          const body = $("logBody");
+          // 传入为升序，依次 insertBefore 到顶部，保证最新在最上
+          for (const e of events) {
+            if (e.seq != null && logSeqs.has(e.seq)) continue;
+            if (e.seq != null) logSeqs.add(e.seq);
+            body.insertBefore(makeLogRow(e), body.firstChild);
+          }
+          while (body.children.length > 200) {
+            body.removeChild(body.lastChild);
+          }
+        }
+
+        // ---------- SSE 实时流（fetch + ReadableStream，保留 Bearer 头） ----------
+        function stopStream() {
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+          if (streamCtrl) {
+            streamCtrl.abort();
+            streamCtrl = null;
+          }
+          setLiveStatus(false, "已暂停");
+        }
+
+        function scheduleReconnect() {
+          if (!$("autoRefresh").checked || !adminKey) return;
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(connectStream, 3000);
+        }
+
+        function handleSseEvent(eventName, dataStr) {
+          if (!dataStr) return;
+          let payload;
+          try {
+            payload = JSON.parse(dataStr);
+          } catch {
+            return;
+          }
+          if (eventName === "state") {
+            if (payload.overview) renderOverview(payload.overview);
+            if (payload.messages) renderMessages(payload.messages);
+          } else if (eventName === "events_reset") {
+            resetLogs(payload.events || []);
+          } else if (eventName === "events_append") {
+            appendLogs(payload.events || []);
+          } else if (eventName === "err") {
+            setLiveStatus(false, payload.error || "流错误");
+          }
+        }
+
+        async function connectStream() {
+          stopStream();
+          if (!adminKey) return;
+          const ctrl = new AbortController();
+          streamCtrl = ctrl;
+
+          const q = new URLSearchParams({
+            as_agent: $("viewAs").value,
+            limit: $("msgLimit").value,
+          });
+          if (curChannel()) q.set("channel_id", curChannel());
+          if ($("logFilter").value) q.set("log_agent", $("logFilter").value);
+
+          try {
+            const resp = await fetch("/api/stream?" + q.toString(), {
+              headers: { Authorization: "Bearer " + adminKey },
+              signal: ctrl.signal,
+            });
+            if (!resp.ok) {
+              if (resp.status === 401 || resp.status === 403) {
+                showLogin(`鉴权失败 (${resp.status})`);
+                return;
+              }
+              throw new Error(`HTTP ${resp.status}`);
+            }
+            setLiveStatus(true, "SSE 实时已连接");
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buf = "";
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              let idx;
+              while ((idx = buf.indexOf("\n\n")) !== -1) {
+                const chunk = buf.slice(0, idx);
+                buf = buf.slice(idx + 2);
+                let ev = "message";
+                const dataLines = [];
+                for (const line of chunk.split("\n")) {
+                  if (!line || line.startsWith(":")) continue;
+                  if (line.startsWith("event:")) ev = line.slice(6).trim();
+                  else if (line.startsWith("data:"))
+                    dataLines.push(line.slice(5).trim());
+                }
+                if (dataLines.length) handleSseEvent(ev, dataLines.join("\n"));
+              }
+            }
+            if (!ctrl.signal.aborted) {
+              setLiveStatus(false, "连接中断，重连中...");
+              scheduleReconnect();
+            }
+          } catch (e) {
+            if (ctrl.signal.aborted) return;
+            setLiveStatus(false, e.message);
+            scheduleReconnect();
+          }
+        }
+
+        async function refreshOnce() {
+          try {
+            const cid = curChannel();
+            const qOv = cid ? `?channel_id=${encodeURIComponent(cid)}` : "";
+            const qMsg = new URLSearchParams({
+              as_agent: $("viewAs").value,
+              limit: $("msgLimit").value,
+            });
+            if (cid) qMsg.set("channel_id", cid);
+            const qLog = $("logFilter").value
+              ? `?agent=${encodeURIComponent($("logFilter").value)}`
+              : "";
+            const [ov, ms, lg] = await Promise.all([
+              api("/api/overview" + qOv),
+              api("/api/messages?" + qMsg.toString()),
+              api("/api/events" + qLog),
+            ]);
+            renderOverview(ov);
+            renderMessages(ms);
+            resetLogs(lg.events || []);
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }
+
+        // ---------- 交互绑定 ----------
+        $("loginBtn").addEventListener("click", () => {
+          adminKey = $("keyInput").value.trim();
+          if (!adminKey) return;
+          localStorage.setItem(STORE_KEY, adminKey);
+          showApp();
+        });
+        $("keyInput").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") $("loginBtn").click();
+        });
+        $("logoutBtn").addEventListener("click", () => {
+          localStorage.removeItem(STORE_KEY);
+          adminKey = "";
+          showLogin();
+        });
+        $("autoRefresh").addEventListener("change", () => {
+          if ($("autoRefresh").checked) connectStream();
+          else stopStream();
+        });
+        $("refreshBtn").addEventListener("click", () => refreshOnce());
+        $("viewAs").addEventListener("change", () => {
+          resetMessageView();
+          if ($("autoRefresh").checked) connectStream();
+          else refreshOnce();
+        });
+        $("msgLimit").addEventListener("change", () => {
+          if ($("autoRefresh").checked) connectStream();
+          else refreshOnce();
+        });
+        $("channelInput").addEventListener("change", () => {
+          resetMessageView();
+          if ($("autoRefresh").checked) connectStream();
+          else refreshOnce();
+        });
+        $("logFilter").addEventListener("change", () => {
+          if ($("autoRefresh").checked) connectStream();
+          else refreshOnce();
+        });
+
+        $("checkBotsBtn").addEventListener("click", async () => {
+          $("checkBotsBtn").disabled = true;
+          try {
+            const q = curChannel()
+              ? `?channel_id=${encodeURIComponent(curChannel())}`
+              : "";
+            const d = await api("/api/check-bots" + q);
+            botChecks = {};
+            for (const r of d.results) botChecks[r.agent] = r;
+            if (lastOverview) renderOverview(lastOverview);
+            toast("Bot 连通性检测完成");
+          } catch (e) {
+            toast(e.message, true);
+          } finally {
+            $("checkBotsBtn").disabled = false;
+          }
+        });
+
+        $("previewBtn").addEventListener("click", async () => {
+          try {
+            const d = await api("/api/preview-mentions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ content: $("sendText").value }),
+            });
+            const box = $("previewBox");
+            box.textContent = JSON.stringify(d, null, 2);
+            box.classList.remove("hidden");
+          } catch (e) {
+            toast(e.message, true);
+          }
+        });
+
+        $("clearFileBtn").addEventListener("click", () => {
+          $("sendFile").value = "";
+        });
+
+        $("sendBtn").addEventListener("click", async () => {
+          const content = $("sendText").value;
+          const file = $("sendFile").files[0];
+          if (!content.trim() && !file) {
+            toast("文字和附件不能同时为空", true);
+            return;
+          }
+          $("sendBtn").disabled = true;
+          try {
+            const fd = new FormData();
+            fd.append("sender", $("sendAs").value);
+            fd.append("channel_id", curChannel());
+            fd.append("content", content);
+            fd.append("reply_to", $("replyTo").value.trim());
+            if (file) fd.append("file", file);
+            const d = await api("/api/send", { method: "POST", body: fd });
+            if (d.sent) {
+              toast(`发送成功 (${d.sender})`);
+              $("sendText").value = "";
+              $("replyTo").value = "";
+              $("sendFile").value = "";
+              $("previewBox").classList.add("hidden");
+              if (!$("autoRefresh").checked) refreshOnce();
+            } else {
+              toast(d.reason || "发送被拦截", true);
+            }
+          } catch (e) {
+            toast(e.message, true);
+          } finally {
+            $("sendBtn").disabled = false;
+          }
+        });
+
+        $("clearLogsBtn").addEventListener("click", async () => {
+          await api("/api/events/clear", { method: "POST" });
+          resetLogs([]);
+          toast("日志已清空");
+        });
+
+        if (adminKey) showApp();
+        else showLogin();
+      })();
+    </script>
+  </body>
+</html>
