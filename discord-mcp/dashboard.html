@@ -505,6 +505,7 @@
         // 增量 DOM 缓存（避免 innerHTML="" 整块闪烁/收起 raw JSON/重载图片）
         const agentCardEls = new Map();
         const msgEls = new Map();
+        let knownAgentKey = "";
         const logSeqs = new Set();
 
         const $ = (id) => document.getElementById(id);
@@ -588,6 +589,41 @@
           else refreshOnce();
         }
 
+        function syncAgentSelects(names) {
+          const key = names.join(",");
+          if (!names.length || key === knownAgentKey) return;
+          knownAgentKey = key;
+
+          const fillSelect = (id, includeAll = false) => {
+            const el = $(id);
+            const prev = el.value;
+            el.innerHTML = includeAll
+              ? `<option value="">全部 Agent</option>`
+              : "";
+            for (const n of names) {
+              const opt = document.createElement("option");
+              opt.value = n;
+              opt.textContent = n;
+              el.appendChild(opt);
+            }
+            if (includeAll) {
+              const adm = document.createElement("option");
+              adm.value = "admin";
+              adm.textContent = "admin";
+              el.appendChild(adm);
+            }
+            if (prev && [...el.options].some((o) => o.value === prev)) {
+              el.value = prev;
+            } else if (!includeAll) {
+              el.value = names[0];
+            }
+          };
+
+          fillSelect("viewAs", false);
+          fillSelect("sendAs", false);
+          fillSelect("logFilter", true);
+        }
+
         // ---------- 增量渲染 Overview ----------
         function renderOverview(d) {
           lastOverview = d;
@@ -610,6 +646,15 @@
               : "人类发任意一条消息即可重置计数";
 
           const box = $("agentCards");
+          syncAgentSelects(d.agents.map((a) => a.name));
+
+          const alive = new Set(d.agents.map((a) => a.name));
+          for (const [name, entry] of agentCardEls) {
+            if (!alive.has(name)) {
+              entry.card.remove();
+              agentCardEls.delete(name);
+            }
+          }
           for (const a of d.agents) {
             let entry = agentCardEls.get(a.name);
             if (!entry) {

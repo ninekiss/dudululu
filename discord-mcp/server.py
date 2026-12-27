@@ -50,27 +50,54 @@ class AgentConfig:
     discord_user_id: str
 
 
-AGENTS: dict[str, AgentConfig] = {
-    "muse": AgentConfig(
-        name="muse",
-        mcp_key=os.environ["MUSE_MCP_KEY"].strip(),
-        discord_token=os.environ["MUSE_DISCORD_TOKEN"].strip(),
-        discord_user_id=os.environ["MUSE_DISCORD_USER_ID"].strip(),
-    ),
-    "codex": AgentConfig(
-        name="codex",
-        mcp_key=os.environ["CODEX_MCP_KEY"].strip(),
-        discord_token=os.environ["CODEX_DISCORD_TOKEN"].strip(),
-        discord_user_id=os.environ["CODEX_DISCORD_USER_ID"].strip(),
-    ),
-    "dsh": AgentConfig(
-        name="dsh",
-        mcp_key=os.environ["DSH_MCP_KEY"].strip(),
-        discord_token=os.environ["DSH_DISCORD_TOKEN"].strip(),
-        discord_user_id=os.environ["DSH_DISCORD_USER_ID"].strip(),
-    ),
-}
+def _load_agents() -> dict[str, AgentConfig]:
+    raw_names = os.getenv("AGENT_NAMES", "muse,codex,dsh")
+    names = [n.strip().lower() for n in raw_names.split(",") if n.strip()]
+    if not names:
+        raise SystemExit("AGENT_NAMES 不能为空")
+    result: dict[str, AgentConfig] = {}
+    for name in names:
+        prefix = name.upper()
+        mcp_key = os.getenv(f"{prefix}_MCP_KEY", "").strip()
+        discord_token = os.getenv(f"{prefix}_DISCORD_TOKEN", "").strip()
+        discord_user_id = os.getenv(f"{prefix}_DISCORD_USER_ID", "").strip()
+        if not (mcp_key and discord_token and discord_user_id):
+            raise SystemExit(
+                f"Agent '{name}' 缺少环境变量: "
+                f"{prefix}_MCP_KEY / {prefix}_DISCORD_TOKEN / {prefix}_DISCORD_USER_ID"
+            )
+        result[name] = AgentConfig(
+            name=name,
+            mcp_key=mcp_key,
+            discord_token=discord_token,
+            discord_user_id=discord_user_id,
+        )
+    return result
 
+
+def _load_mention_aliases(agents: dict[str, AgentConfig]) -> dict[str, str]:
+    aliases: dict[str, str] = {name: name for name in agents}
+    raw_aliases = os.getenv("AGENT_ALIASES", "muse哥哥:muse")
+    for pair in raw_aliases.split(","):
+        pair = pair.strip()
+        if not pair or ":" not in pair:
+            continue
+        alias, target = pair.split(":", 1)
+        alias = alias.strip().lower()
+        target = target.strip().lower()
+        if alias and target in agents:
+            aliases[alias] = target
+    return aliases
+
+
+AGENTS: dict[str, AgentConfig] = _load_agents()
+MENTION_ALIASES: dict[str, str] = _load_mention_aliases(AGENTS)
+MENTION_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])@("
+    + "|".join(re.escape(k) for k in sorted(MENTION_ALIASES, key=len, reverse=True))
+    + r")(?![A-Za-z0-9_])",
+    flags=re.I,
+)
 BOT_ID_TO_NAME = {a.discord_user_id: a.name for a in AGENTS.values()}
 CURRENT_AGENT: contextvars.ContextVar[AgentConfig] = contextvars.ContextVar(
     "current_agent"
@@ -192,7 +219,7 @@ def _format_msg(msg: dict[str, Any], agent: AgentConfig) -> dict[str, Any]:
 
 
 def _render_mentions(text: str) -> tuple[str, list[str]]:
-    """把 @muse / @muse哥哥 / @codex / @dsh / @human 转成真实提及，并保留已有的已知 <@ID>。"""
+    """动态将 @agent / 别名 / @human 转成真实提及，并保留已有的已知 <@ID>。"""
     allowed_users: list[str] = []
 
     def _allow(uid: str) -> None:
@@ -201,19 +228,14 @@ def _render_mentions(text: str) -> tuple[str, list[str]]:
 
     def _repl(match: re.Match[str]) -> str:
         raw = match.group(1).lower()
-        name = "muse" if raw.startswith("muse") else raw
-        target = AGENTS.get(name)
+        canonical = MENTION_ALIASES.get(raw)
+        target = AGENTS.get(canonical) if canonical else None
         if not target:
             return match.group(0)
         _allow(target.discord_user_id)
         return f"<@{target.discord_user_id}>"
 
-    rendered = re.sub(
-        r"(?<![A-Za-z0-9_])@(muse哥哥|muse|codex|dsh)(?![A-Za-z0-9_])",
-        _repl,
-        text,
-        flags=re.I,
-    )
+    rendered = MENTION_PATTERN.sub(_repl, text)
     if HUMAN_USER_ID and re.search(
         r"(?<![A-Za-z0-9_])@human(?![A-Za-z0-9_])", rendered, flags=re.I
     ):
@@ -225,7 +247,6 @@ def _render_mentions(text: str) -> tuple[str, list[str]]:
         )
         _allow(HUMAN_USER_ID)
 
-    # 关键修复：如果模型直接传了 <@1586619432791187528>，也放进 allowed_mentions.users
     known_ids = set(BOT_ID_TO_NAME.keys())
     if HUMAN_USER_ID:
         known_ids.add(HUMAN_USER_ID)
@@ -720,7 +741,7 @@ async def api_preview_mentions(request: Request) -> JSONResponse:
 
 async def api_send(request: Request) -> JSONResponse:
     form = await request.form()
-    sender_name = str(form.get("sender") or "muse").strip()
+    sender_name = str(form.get("sender") or next(iter(AGENTS))).strip()
     agent = AGENTS.get(sender_name)
     if agent is None:
         return JSONResponse({"error": "unknown sender"}, status_code=400)

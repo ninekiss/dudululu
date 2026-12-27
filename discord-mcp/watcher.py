@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import subprocess
-import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -12,107 +13,196 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 PORT = os.getenv("PORT", "8765").strip()
-MODE = os.getenv("WATCHER_MODE", "headless").strip().lower()
-CHECK_URL = os.getenv("WATCHER_CHECK_URL", f"http://127.0.0.1:{PORT}/check").strip()
-CHANNEL_ID = os.getenv("WATCHER_CHANNEL_ID", "").strip()
-KEY = os.getenv("DSH_MCP_KEY", "").strip()
-INTERVAL_SEC = max(1.0, float(os.getenv("WATCHER_INTERVAL_SEC", "20")))
-HTTP_TIMEOUT = float(os.getenv("WATCHER_HTTP_TIMEOUT", "10"))
-PROMPT = os.getenv(
-    "WATCHER_PROMPT",
-    "Discord频道有新消息@dsh，请调用 read_unread 处理并按需用 post_message 回复。",
+DEFAULT_CHECK_URL = os.getenv(
+    "WATCHER_CHECK_URL", f"http://127.0.0.1:{PORT}/check"
 ).strip()
-
-# headless 配置
-DSH_BIN = os.getenv("DSH_BIN", "dsh").strip()
-HEADLESS_SESSION_ID = os.getenv("DSH_SESSION_ID", "").strip()
-DSH_CWD = Path(
+DEFAULT_CHANNEL_ID = os.getenv("WATCHER_CHANNEL_ID", "").strip()
+DEFAULT_INTERVAL = max(1.0, float(os.getenv("WATCHER_INTERVAL_SEC", "20")))
+DEFAULT_TIMEOUT = float(os.getenv("WATCHER_HTTP_TIMEOUT", "10"))
+DEFAULT_CWD = Path(
     os.getenv("WATCHER_DSH_CWD") or (Path(__file__).resolve().parent / "dsh-workspace")
 )
 
-# gui 配置（dsh-mesh-inject）
-GUI_SESSION_ID = os.getenv("WATCHER_GUI_SESSION_ID", "").strip()
-GUI_INJECT_URL = os.getenv(
-    "WATCHER_GUI_INJECT_URL", "http://127.0.0.1:3560/dsh-mesh/inject"
-).strip()
-GUI_INJECT_TOKEN = os.getenv("WATCHER_GUI_INJECT_TOKEN", "").strip()
-if MODE == "gui" and not GUI_INJECT_TOKEN:
-    raise SystemExit("gui 模式下缺少 WATCHER_GUI_INJECT_TOKEN，请在 .env 中设置。")
 
-gui_headers = {"Authorization": f"Bearer {GUI_INJECT_TOKEN}"}
-check_trust_env = not CHECK_URL.startswith(
-    ("http://127.0.0.1", "http://localhost", "http://[::1]")
-)
-gui_trust_env = not GUI_INJECT_URL.startswith(
-    ("http://127.0.0.1", "http://localhost", "http://[::1]")
-)
-GUI_WAIT_MS = int(os.getenv("WATCHER_GUI_WAIT_MS", "300000"))
+def is_local_url(url: str) -> bool:
+    return url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]"))
 
-if MODE not in ("headless", "gui"):
-    raise SystemExit(f"WATCHER_MODE 只能是 headless 或 gui，当前值: {MODE}")
-if not KEY:
-    raise SystemExit("缺少 DSH_MCP_KEY")
 
-target_session = HEADLESS_SESSION_ID if MODE == "headless" else GUI_SESSION_ID
-if not target_session:
-    need = "DSH_SESSION_ID" if MODE == "headless" else "WATCHER_GUI_SESSION_ID"
-    raise SystemExit(f"{MODE} 模式下缺少 {need}")
+@dataclass
+class WatchTarget:
+    name: str
+    mode: str  # headless | gui
+    mcp_key: str
+    check_url: str
+    channel_id: str
+    interval_sec: float
+    http_timeout: float
+    prompt: str
+    # headless
+    bin_name: str = "dsh"
+    session_id: str = ""
+    cwd: Path = DEFAULT_CWD
+    # gui (dsh-mesh-inject)
+    inject_url: str = "http://127.0.0.1:3560/dsh-mesh/inject"
+    inject_token: str = ""
+    wait_ms: int = 300000
 
-if MODE == "headless":
-    DSH_CWD.mkdir(parents=True, exist_ok=True)
-    dsh_exe = shutil.which(DSH_BIN) or DSH_BIN
 
-headers = {"Authorization": f"Bearer {KEY}"}
-params = {"channel_id": CHANNEL_ID} if CHANNEL_ID else None
-seq = 0
+def build_target(name: str) -> WatchTarget:
+    prefix = name.upper()
+    mcp_key = os.getenv(f"{prefix}_MCP_KEY", "").strip()
+    if not mcp_key:
+        raise SystemExit(f"缺少 {prefix}_MCP_KEY")
 
-print(
-    f"[watcher] 启动 | mode={MODE} | url={CHECK_URL} | session={target_session} | interval={INTERVAL_SEC}s"
-)
+    # 兼容你现有针对 dsh 的变量名；其他 agent 可用 CODEX_WATCHER_MODE 等
+    if name == "dsh":
+        mode = os.getenv("WATCHER_MODE", "headless").strip().lower()
+        session_id = os.getenv("DSH_SESSION_ID", "").strip()
+        bin_name = os.getenv("DSH_BIN", "dsh").strip()
+        prompt = os.getenv(
+            "WATCHER_PROMPT",
+            "Discord频道有新消息@dsh，请调用 read_unread 处理并按需用 post_message 回复。",
+        ).strip()
+        gui_session = os.getenv("WATCHER_GUI_SESSION_ID", "").strip()
+        inject_url = os.getenv(
+            "WATCHER_GUI_INJECT_URL", "http://127.0.0.1:3560/dsh-mesh/inject"
+        ).strip()
+        inject_token = os.getenv("WATCHER_GUI_INJECT_TOKEN", "").strip()
+        wait_ms = int(os.getenv("WATCHER_GUI_WAIT_MS", "300000"))
+    else:
+        mode = os.getenv(f"{prefix}_WATCHER_MODE", "headless").strip().lower()
+        session_id = os.getenv(f"{prefix}_WATCHER_SESSION_ID", "").strip()
+        bin_name = os.getenv(f"{prefix}_WATCHER_BIN", name).strip()
+        prompt = os.getenv(
+            f"{prefix}_WATCHER_PROMPT",
+            f"Discord频道有新消息@{name}，请调用 read_unread 处理并按需用 post_message 回复。",
+        ).strip()
+        gui_session = session_id
+        inject_url = os.getenv(f"{prefix}_WATCHER_INJECT_URL", "").strip()
+        inject_token = os.getenv(f"{prefix}_WATCHER_INJECT_TOKEN", "").strip()
+        wait_ms = int(os.getenv(f"{prefix}_WATCHER_WAIT_MS", "300000"))
 
-while True:
-    try:
-        with httpx.Client(trust_env=check_trust_env) as check_client:
-            r = check_client.get(
-                CHECK_URL, headers=headers, params=params, timeout=HTTP_TIMEOUT
-            )
-            r.raise_for_status()
-            mentioned = r.json().get("mentioned")
+    if mode not in ("headless", "gui"):
+        raise SystemExit(f"{name} 的 mode 只能是 headless 或 gui，当前值: {mode}")
 
-        if mentioned:
-            seq += 1
-            print(f"[watcher] (#{seq}) 检测到 @dsh 新消息，mode={MODE} 正在唤醒...")
-            if MODE == "headless":
-                subprocess.run(
-                    [dsh_exe, "headless", "--session-id", target_session, PROMPT],
-                    cwd=str(DSH_CWD),
-                    check=False,
+    target_session = gui_session if mode == "gui" else session_id
+    if not target_session:
+        raise SystemExit(f"{name} ({mode}) 缺少对应的 session_id 配置")
+    if mode == "gui" and (not inject_url or not inject_token):
+        raise SystemExit(f"{name} (gui) 缺少 inject_url 或 inject_token 配置")
+
+    return WatchTarget(
+        name=name,
+        mode=mode,
+        mcp_key=mcp_key,
+        check_url=os.getenv(f"{prefix}_WATCHER_CHECK_URL", DEFAULT_CHECK_URL).strip(),
+        channel_id=os.getenv(
+            f"{prefix}_WATCHER_CHANNEL_ID", DEFAULT_CHANNEL_ID
+        ).strip(),
+        interval_sec=max(
+            1.0,
+            float(os.getenv(f"{prefix}_WATCHER_INTERVAL_SEC", str(DEFAULT_INTERVAL))),
+        ),
+        http_timeout=float(
+            os.getenv(f"{prefix}_WATCHER_HTTP_TIMEOUT", str(DEFAULT_TIMEOUT))
+        ),
+        prompt=prompt,
+        bin_name=bin_name,
+        session_id=target_session,
+        cwd=Path(os.getenv(f"{prefix}_WATCHER_CWD") or DEFAULT_CWD),
+        inject_url=inject_url,
+        inject_token=inject_token,
+        wait_ms=wait_ms,
+    )
+
+
+def run_cli_sync(t: WatchTarget) -> None:
+    """在工作线程里同步执行 CLI，避免阻塞事件循环及 Windows .cmd 兼容问题。"""
+    t.cwd.mkdir(parents=True, exist_ok=True)
+    exe = shutil.which(t.bin_name) or t.bin_name
+    if t.name == "dsh":
+        cmd = [exe, "headless", "--session-id", t.session_id, t.prompt]
+    elif t.name == "codex":
+        cmd = [exe, "exec", "resume", t.session_id, t.prompt]
+    else:
+        cmd = [exe, t.prompt]
+    subprocess.run(cmd, cwd=str(t.cwd), check=False)
+
+
+async def watch_one(t: WatchTarget) -> None:
+    check_headers = {"Authorization": f"Bearer {t.mcp_key}"}
+    params = {"channel_id": t.channel_id} if t.channel_id else None
+    seq = 0
+
+    print(
+        f"[{t.name}] 启动 | mode={t.mode} | session={t.session_id} | interval={t.interval_sec}s"
+    )
+
+    async with (
+        httpx.AsyncClient(trust_env=not is_local_url(t.check_url)) as check_client,
+        httpx.AsyncClient(trust_env=not is_local_url(t.inject_url)) as gui_client,
+    ):
+        while True:
+            try:
+                r = await check_client.get(
+                    t.check_url,
+                    headers=check_headers,
+                    params=params,
+                    timeout=t.http_timeout,
                 )
-            else:
-                # 加唯一前缀，并 wait=True 等本轮跑完，避免上一轮未结束就重复往队列塞消息
-                msg = f"[discord-watch #{seq}] {PROMPT}"
-                with httpx.Client(trust_env=gui_trust_env) as gui_client:
-                    resp = gui_client.post(
-                        GUI_INJECT_URL,
-                        headers=gui_headers,
-                        json={
-                            "sessionId": target_session,
-                            "message": msg,
-                            "mode": "queue",
-                            "wait": True,
-                            "timeoutMs": GUI_WAIT_MS,
-                        },
-                        timeout=(GUI_WAIT_MS / 1000) + 20,
-                    )
-                if resp.is_error:
+                r.raise_for_status()
+                if r.json().get("mentioned"):
+                    seq += 1
                     print(
-                        f"[watcher] (#{seq}) inject HTTP {resp.status_code}: {resp.text}"
+                        f"[{t.name}] (#{seq}) 检测到 @{t.name}，mode={t.mode} 正在唤醒..."
                     )
-                resp.raise_for_status()
-                res = resp.json()
-                print(
-                    f"[watcher] (#{seq}) GUI 投递完成 | ok={res.get('ok')} waitTimeout={res.get('waitTimeout')}"
-                )
-    except Exception as e:
-        print("[watcher] error:", e)
-    time.sleep(INTERVAL_SEC)
+                    if t.mode == "headless":
+                        await asyncio.to_thread(run_cli_sync, t)
+                    else:
+                        msg = f"[discord-watch #{seq}] {t.prompt}"
+                        resp = await gui_client.post(
+                            t.inject_url,
+                            headers={"Authorization": f"Bearer {t.inject_token}"},
+                            json={
+                                "sessionId": t.session_id,
+                                "message": msg,
+                                "mode": "queue",
+                                "wait": True,
+                                "timeoutMs": t.wait_ms,
+                            },
+                            timeout=(t.wait_ms / 1000) + 20,
+                        )
+                        if resp.is_error:
+                            print(
+                                f"[{t.name}] (#{seq}) inject HTTP {resp.status_code}: {resp.text}"
+                            )
+                        resp.raise_for_status()
+                        res = resp.json()
+                        print(
+                            f"[{t.name}] (#{seq}) GUI 投递完成 | ok={res.get('ok')} waitTimeout={res.get('waitTimeout')}"
+                        )
+            except asyncio.CancelledError:
+                print(f"[{t.name}] 已停止")
+                raise
+            except Exception as e:
+                print(f"[{t.name}] error:", e)
+            await asyncio.sleep(t.interval_sec)
+
+
+async def main() -> None:
+    names = [
+        n.strip().lower()
+        for n in os.getenv("WATCHER_AGENTS", "dsh").split(",")
+        if n.strip()
+    ]
+    if not names:
+        raise SystemExit("WATCHER_AGENTS 为空")
+    targets = [build_target(n) for n in names]
+    await asyncio.gather(*(watch_one(t) for t in targets))
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\n[watcher] 收到退出信号，已停止。")
